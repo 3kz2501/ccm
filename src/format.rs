@@ -29,25 +29,33 @@ pub fn format_message(raw: &str) -> String {
     // Ensure title line is not too long (72 chars max for first line)
     let lines: Vec<&str> = msg.lines().collect();
     if let Some(first) = lines.first()
-        && first.len() > 72
+        && first.chars().count() > 72
     {
         // Try to break at a word boundary
         let truncated: String = first.chars().take(69).collect();
         if let Some(last_space) = truncated.rfind(' ') {
             let title = &first[..last_space];
             let rest = first[last_space..].trim();
-            let mut new_msg = title.to_string();
-            if !rest.is_empty() {
-                new_msg.push_str("\n\n");
-                new_msg.push_str(rest);
-            }
-            if lines.len() > 1 {
-                for line in &lines[1..] {
-                    new_msg.push('\n');
-                    new_msg.push_str(line);
+
+            // A wrap that leaves nothing but "type:" on the title line is
+            // worse than no wrap: it silently drops the description, which
+            // the validator then rejects for the wrong reason. Leave the
+            // message untouched so validation reports the real, actionable
+            // problem (line too long) instead.
+            if !title.trim_end().ends_with(':') {
+                let mut new_msg = title.to_string();
+                if !rest.is_empty() {
+                    new_msg.push_str("\n\n");
+                    new_msg.push_str(rest);
                 }
+                if lines.len() > 1 {
+                    for line in &lines[1..] {
+                        new_msg.push('\n');
+                        new_msg.push_str(line);
+                    }
+                }
+                msg = new_msg;
             }
-            msg = new_msg;
         }
     }
 
@@ -107,5 +115,20 @@ mod tests {
         let result = format_message(input);
         let first_line = result.lines().next().unwrap();
         assert!(first_line.len() <= 72);
+    }
+
+    #[test]
+    fn does_not_wrap_when_only_bytes_exceed_limit() {
+        // 31 chars, 81 bytes: over the byte limit, within the char limit.
+        let input = format!("feat: {}", "本".repeat(25));
+        assert_eq!(format_message(&input), input);
+    }
+
+    #[test]
+    fn does_not_wrap_when_only_space_is_after_type_prefix() {
+        // Over the char limit, but the only space is right after "feat:",
+        // so wrapping there would leave an empty description.
+        let input = format!("feat: {}", "本".repeat(80));
+        assert_eq!(format_message(&input), input);
     }
 }

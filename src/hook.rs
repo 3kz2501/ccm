@@ -2,6 +2,11 @@ use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::PathBuf;
 
+// Data: the single marker used to recognize a hook file as ours, both to
+// decide whether to skip backing it up (install) and whether it is safe to
+// delete (remove). HOOK_CONTENT has always carried this exact text.
+const CCMT_HOOK_MARKER: &str = "Installed by ccmt";
+
 const HOOK_CONTENT: &str = r#"#!/bin/sh
 # Installed by ccmt - AI commit message generator
 # This hook generates a commit message using ccmt
@@ -14,7 +19,7 @@ case "$2" in
 esac
 
 # Generate message and write to commit message file
-MSG=$(ccmt --dry-run --no-confirm 2>/dev/null)
+MSG=$(ccmt --dry-run --no-confirm)
 if [ $? -eq 0 ] && [ -n "$MSG" ]; then
     echo "$MSG" > "$1"
 fi
@@ -43,12 +48,20 @@ pub fn install() -> Result<()> {
         fs::create_dir_all(parent)?;
     }
 
-    // Backup existing hook
+    // Backup existing hook, unless it is already ours — otherwise a repeated
+    // `hook install` would overwrite a genuine user backup with our own
+    // previous hook content.
     if path.exists() {
-        let backup = path.with_extension("msg.bak");
-        fs::copy(&path, &backup)
-            .with_context(|| format!("Failed to backup existing hook to {}", backup.display()))?;
-        println!("Backed up existing hook to {}", backup.display());
+        let existing = fs::read_to_string(&path).unwrap_or_default();
+        if existing.contains(CCMT_HOOK_MARKER) {
+            println!("Overwriting existing ccmt hook (not backed up)");
+        } else {
+            let backup = path.with_extension("msg.bak");
+            fs::copy(&path, &backup).with_context(|| {
+                format!("Failed to backup existing hook to {}", backup.display())
+            })?;
+            println!("Backed up existing hook to {}", backup.display());
+        }
     }
 
     fs::write(&path, HOOK_CONTENT)?;
@@ -73,7 +86,7 @@ pub fn remove() -> Result<()> {
 
     // Check if it's our hook
     let content = fs::read_to_string(&path)?;
-    if !content.contains("ccmt") {
+    if !content.contains(CCMT_HOOK_MARKER) {
         bail!(
             "Hook at {} was not installed by ccmt. Remove manually if intended.",
             path.display()

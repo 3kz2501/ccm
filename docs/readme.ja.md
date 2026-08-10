@@ -47,7 +47,7 @@ cargo install --path .
 
 | プロバイダー | 必要なもの |
 |-------------|-----------|
-| `cli`（デフォルト） | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) がインストール・認証済み |
+| `cli`（デフォルト） | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) がインストール・認証済み。新しめの CLI バージョンが必要（`--output-format json` と `--tools` フラグを使用するため） |
 | `api` | [Anthropic API キー](https://console.anthropic.com/) |
 
 ## クイックスタート
@@ -216,11 +216,11 @@ ccmt --provider api
 
 | エイリアス | モデル ID |
 |-----------|----------|
-| `sonnet` | `claude-sonnet-4-5-20250929` |
-| `haiku` | `claude-haiku-4-5-20251001` |
-| `opus` | `claude-opus-4-6` |
+| `sonnet` | `claude-sonnet-5` |
+| `haiku` | `claude-haiku-4-5` |
+| `opus` | `claude-opus-5` |
 
-フルモデル ID の直接指定も可能です：`--model claude-sonnet-4-5-20250929`
+フルモデル ID の直接指定も可能です：`--model claude-sonnet-5`
 
 ## Git Hook
 
@@ -233,6 +233,8 @@ ccmt hook remove     # 削除（バックアップがあれば復元）
 
 hook インストール後は `git commit` を実行するだけで、ccmt が自動的にコミットメッセージを生成します。マージコミットやスカッシュコミットでは hook はスキップされます。
 
+旧バージョンの ccmt で hook をインストール済みの場合は、hook スクリプトの更新を反映させるために `ccmt hook install` を再実行してください。
+
 ## プロジェクト構成
 
 ```
@@ -243,6 +245,7 @@ src/
 ├── git.rs               # Git サブプロセス操作
 ├── prompt.rs            # AI プロンプト構築
 ├── format.rs            # レスポンスの整形・クリーンアップ
+├── validate.rs          # メッセージ形状の検証
 ├── hook.rs              # Git hook のインストール/アンインストール
 └── provider/
     ├── mod.rs           # Provider トレイトとファクトリ

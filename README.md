@@ -47,7 +47,7 @@ Plus one of the following, depending on your provider:
 
 | Provider | Requirement |
 |----------|-------------|
-| `cli` (default) | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and authenticated |
+| `cli` (default) | [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and authenticated; a recent CLI version is required (the provider uses the `--output-format json` and `--tools` flags) |
 | `api` | [Anthropic API key](https://console.anthropic.com/) |
 
 ## Quick Start
@@ -219,11 +219,11 @@ ccmt --provider api  # Uses ANTHROPIC_API_KEY env var
 
 | Alias | Model ID |
 |-------|----------|
-| `sonnet` | `claude-sonnet-4-5-20250929` |
-| `haiku` | `claude-haiku-4-5-20251001` |
-| `opus` | `claude-opus-4-6` |
+| `sonnet` | `claude-sonnet-5` |
+| `haiku` | `claude-haiku-4-5` |
+| `opus` | `claude-opus-5` |
 
-You can also pass a full model ID: `--model claude-sonnet-4-5-20250929`
+You can also pass a full model ID: `--model claude-sonnet-5`
 
 ## Git Hook
 
@@ -236,6 +236,8 @@ ccmt hook remove     # Removes (restores backup if exists)
 
 With the hook installed, running `git commit` will automatically populate the commit message using ccmt. The hook is skipped for merge and squash commits.
 
+If you installed the hook with an older version of ccmt, run `ccmt hook install` again to pick up hook script updates.
+
 ## Project Structure
 
 ```
@@ -246,6 +248,7 @@ src/
 ├── git.rs               # Git subprocess operations
 ├── prompt.rs            # AI prompt construction
 ├── format.rs            # Response cleanup and formatting
+├── validate.rs          # Message shape validation
 ├── hook.rs              # Git hook install/remove
 └── provider/
     ├── mod.rs           # Provider trait and factory

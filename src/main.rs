@@ -5,12 +5,19 @@ mod git;
 mod hook;
 mod prompt;
 mod provider;
+mod validate;
 
 use anyhow::{Result, bail};
 use clap::Parser;
 use cli::{Cli, Commands, ConfigAction, HookAction};
 use colored::Colorize;
 use dialoguer::{Input, Select};
+use provider::Provider;
+use std::io::ErrorKind;
+
+/// Maximum number of generation attempts before giving up when the provider
+/// keeps failing or the model keeps producing shape-invalid output.
+const MAX_GENERATION_ATTEMPTS: usize = 3;
 
 fn main() {
     if let Err(e) = run() {
@@ -90,8 +97,14 @@ fn run() -> Result<()> {
 
     // Generate initial message
     eprintln!("{}", "Generating commit message...".dimmed());
-    let raw = provider.generate(&user_prompt, &system_prompt, &cfg.auth.model)?;
-    let mut message = format::format_message(&raw);
+    let mut message = generate_validated(
+        provider.as_ref(),
+        &user_prompt,
+        &system_prompt,
+        &cfg.auth.model,
+        cfg.commit.conventional,
+        cfg.commit.emoji,
+    )?;
 
     // Dry-run mode
     if cli.dry_run {
@@ -141,8 +154,14 @@ fn run() -> Result<()> {
                     );
 
                     eprintln!("{}", "Regenerating...".dimmed());
-                    let raw = provider.generate(&edit_prompt, &system_prompt, &cfg.auth.model)?;
-                    message = format::format_message(&raw);
+                    message = generate_validated(
+                        provider.as_ref(),
+                        &edit_prompt,
+                        &system_prompt,
+                        &cfg.auth.model,
+                        cfg.commit.conventional,
+                        cfg.commit.emoji,
+                    )?;
                 }
                 Some(2) | None => {
                     // No or Ctrl+C
@@ -171,4 +190,78 @@ fn run() -> Result<()> {
     }
 
     Ok(())
+}
+
+// Action
+/// Generate a commit message, retrying on provider errors and on messages
+/// that fail shape validation. A provider error retries with the prompt
+/// unchanged; a validation failure retries with a corrective prompt built
+/// from the original `base_prompt` (corrective text never accumulates).
+fn generate_validated(
+    provider: &dyn Provider,
+    base_prompt: &str,
+    system_prompt: &str,
+    model: &str,
+    conventional: bool,
+    emoji: bool,
+) -> Result<String> {
+    let mut current_prompt = base_prompt.to_string();
+
+    for attempt in 1..=MAX_GENERATION_ATTEMPTS {
+        let remaining_attempts = MAX_GENERATION_ATTEMPTS - attempt;
+
+        let raw = match provider.generate(&current_prompt, system_prompt, model) {
+            Ok(raw) => raw,
+            Err(e) => {
+                // Binary-missing / non-executable is deterministic: retrying
+                // only delays the same failure by minutes. Other provider
+                // errors (network, 5xx) remain retryable below.
+                let is_spawn_failure = e.chain().any(|cause| {
+                    cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
+                        matches!(io.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied)
+                    })
+                });
+                if is_spawn_failure {
+                    return Err(e);
+                }
+
+                if remaining_attempts == 0 {
+                    return Err(e.context(format!(
+                        "generation failed after {MAX_GENERATION_ATTEMPTS} attempts"
+                    )));
+                }
+                eprintln!(
+                    "{}",
+                    format!(
+                        "Provider error on attempt {attempt}/{MAX_GENERATION_ATTEMPTS}, retrying..."
+                    )
+                    .dimmed()
+                );
+                continue;
+            }
+        };
+
+        let message = format::format_message(&raw);
+
+        match validate::validate_message(&message, conventional, emoji) {
+            Ok(()) => return Ok(message),
+            Err(reason) => {
+                if remaining_attempts == 0 {
+                    bail!(
+                        "generated message failed validation after {MAX_GENERATION_ATTEMPTS} attempts: {reason}"
+                    );
+                }
+                eprintln!(
+                    "{}",
+                    format!(
+                        "Generated message rejected on attempt {attempt}/{MAX_GENERATION_ATTEMPTS} ({reason}), retrying..."
+                    )
+                    .dimmed()
+                );
+                current_prompt = prompt::build_retry_prompt(base_prompt, &reason);
+            }
+        }
+    }
+
+    unreachable!("the final attempt always returns or bails above")
 }
